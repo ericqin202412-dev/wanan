@@ -20,11 +20,13 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.provider.Telephony;
 import android.telecom.TelecomManager;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -34,12 +36,14 @@ import android.widget.Toast;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 
 public class MainActivity extends Activity {
     private static final class App { String pkg, name; }
@@ -48,14 +52,22 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private List<App> apps = new ArrayList<>();
     private boolean loaded;
-    private LinearLayout root;
+    private LinearLayout root, tabs;
+    private ScrollView scroll;
+    private int tab, monthShift, notRunning;
     private TextView status, detail, releaseText;
     private Button enable, release;
     private boolean lastWindow;
+    private String lastKey = "";
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
-            if (store.inWindow() != lastWindow) build(); else update();
+            // 刚打开时服务可能还在启动，持续 10 秒没运行才算被停
+            notRunning = GuardService.running ? 0 : notRunning + 1;
+            if (notRunning == 10) store.off(false);
+            store.noteRelease();
+            store.settle();
+            if (store.inWindow() != lastWindow || !key().equals(lastKey)) build(); else update();
             h.postDelayed(this, 1_000);
         }
     };
@@ -63,12 +75,30 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         store = new Store(this);
-        ScrollView sv = new ScrollView(this);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        scroll = new ScrollView(this);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(20), dp(16), dp(32));
-        sv.addView(root);
-        setContentView(sv);
+        root.setPadding(dp(16), dp(20), dp(16), dp(24));
+        scroll.addView(root);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        tabs = new LinearLayout(this);
+        tabs.setPadding(dp(8), dp(4), dp(8), dp(4));
+        tabs.setBackgroundColor(getColor(R.color.card));
+        page.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
+        setContentView(page);
+    }
+
+    /** 打卡状态或日期变了就重画。 */
+    private String key() {
+        StringBuilder b = new StringBuilder();
+        long now = Store.localNow();
+        for (int i = 0; i < Store.HABITS; i++) {
+            int d = Days.checkInDay(now, store.habitTime(i));
+            b.append(d).append(d != Days.NO_DAY && store.checked(d, i)).append(' ');
+        }
+        return b.append(Days.day(now)).append(' ').append(store.total()).toString();
     }
 
     @Override protected void onResume() {
@@ -87,9 +117,34 @@ public class MainActivity extends Activity {
     // ---------- 界面 ----------
 
     private void build() {
+        final int y = scroll.getScrollY();
         root.removeAllViews();
+        tabs.removeAllViews();
         lastWindow = store.inWindow();
+        lastKey = key();
+        status = null;
+        release = null;
+        String[] names = {"今天", "日历", "设置"};
+        for (int i = 0; i < 3; i++) {
+            final int n = i;
+            Button b = new Button(this);
+            b.setText(names[i]);
+            b.setTextSize(16);
+            b.setTextColor(getColor(i == tab ? R.color.onAccent : R.color.sub));
+            b.setBackgroundTintList(ColorStateList.valueOf(getColor(i == tab ? R.color.accent : R.color.card)));
+            b.setStateListAnimator(null);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { tab = n; monthShift = 0; build(); scroll.scrollTo(0, 0); }
+            });
+            tabs.addView(b, new LinearLayout.LayoutParams(0, dp(52), 1));
+        }
+        if (tab == 0) today(); else if (tab == 1) calendar(); else settings();
+        scroll.post(new Runnable() {
+            @Override public void run() { scroll.scrollTo(0, y); }
+        });
+    }
 
+    private void today() {
         LinearLayout c = card();
         status = text(c, "", 26, R.color.text);
         detail = text(c, "", 15, R.color.sub);
@@ -98,15 +153,177 @@ public class MainActivity extends Activity {
         });
 
         c = card();
-        text(c, "不刷视频的时段", 18, R.color.text);
-        final Button s = button(c, "开始　" + Rules.hhmm(store.start()), false, null);
-        final Button e = button(c, "结束　" + Rules.hhmm(store.end()), false, null);
-        s.setOnClickListener(new View.OnClickListener() {
+        final int total = store.total(), due = store.unclaimed(), next = Days.nextGoal(total);
+        text(c, "已守住 " + total + " 天", 22, R.color.text);
+        if (due > 0) {
+            String r = store.reward(due);
+            text(c, "满 " + due + " 天了，" + (r.isEmpty() ? "给自己一个奖励吧。" : "说好的奖励：" + r), 16, R.color.text);
+            button(c, "已经兑现", true, new View.OnClickListener() {
+                @Override public void onClick(View v) { store.claim(due); build(); }
+            });
+        } else if (next > 0) {
+            String r = store.reward(next);
+            text(c, "再守 " + (next - total) + " 天就满 " + next + " 天" + (r.isEmpty() ? "" : "，奖励：" + r), 15, R.color.sub);
+            if (r.isEmpty()) button(c, "写下 " + next + " 天的奖励", false, new View.OnClickListener() {
+                @Override public void onClick(View v) { editReward(next); }
+            });
+        } else {
+            text(c, "所有目标都达成了。", 15, R.color.sub);
+        }
+
+        boolean any = false;
+        for (int i = 0; i < Store.HABITS; i++) any |= store.habitOn(i);
+        if (any) {
+            c = card();
+            text(c, "每日打卡", 18, R.color.text);
+            for (int i = 0; i < Store.HABITS; i++) if (store.habitOn(i)) habitRow(c, i);
+        }
+
+        if (lastWindow) {
+            c = card();
+            text(c, "紧急放行", 18, R.color.text);
+            releaseText = text(c, "", 15, R.color.sub);
+            release = button(c, "", false, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    long now = System.currentTimeMillis();
+                    boolean busy = Rules.waiting(now, store.releaseAt()) || Rules.released(now, store.releaseAt());
+                    store.noteRelease();
+                    store.releaseAt(busy ? 0 : now);
+                    update();
+                }
+            });
+        }
+        update();
+    }
+
+    private void habitRow(LinearLayout c, final int i) {
+        final int t = store.habitTime(i);
+        final int d = Days.checkInDay(Store.localNow(), t);
+        text(c, store.habit(i) + "　" + Rules.hhmm(t), 16, R.color.text);
+        if (d == Days.NO_DAY) {
+            text(c, "打卡时间 " + Rules.hhmm(Rules.mod(t - Days.OPEN_BEFORE, 1440)) + "–"
+                    + Rules.hhmm((t + Days.OPEN_AFTER) % 1440), 15, R.color.sub);
+        } else if (store.checked(d, i)) {
+            text(c, "已打卡", 15, R.color.accent);
+        } else {
+            button(c, "打卡", true, new View.OnClickListener() {
+                @Override public void onClick(View v) { store.check(d, i); build(); }
+            });
+        }
+    }
+
+    private void calendar() {
+        Calendar m = Calendar.getInstance();
+        m.set(Calendar.DAY_OF_MONTH, 1);
+        m.set(Calendar.HOUR_OF_DAY, 12);
+        m.add(Calendar.MONTH, monthShift);
+        int first = Days.day(Store.local(m.getTimeInMillis()));
+        LinearLayout c = card();
+        text(c, m.get(Calendar.YEAR) + " 年 " + (m.get(Calendar.MONTH) + 1) + " 月", 20, R.color.text);
+        MonthView v = new MonthView(this);
+        v.show(store, first, m.getActualMaximum(Calendar.DAY_OF_MONTH), Days.day(Store.localNow()));
+        c.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout row = new LinearLayout(this);
+        c.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        half(row, "上个月", new View.OnClickListener() {
+            @Override public void onClick(View x) { monthShift--; build(); }
+        });
+        half(row, monthShift < 0 ? "下个月" : "已是本月", new View.OnClickListener() {
+            @Override public void onClick(View x) { if (monthShift < 0) { monthShift++; build(); } }
+        });
+
+        c = card();
+        text(c, "金月亮：守住了\n空心月亮：补签\n灰月亮：用过紧急放行\n短横线：守护被关掉过\n星星：当天打的卡", 15, R.color.sub);
+        text(c, "被拦下后退出来，照样算守住。断一天，累计天数也不清零。", 15, R.color.sub);
+
+        c = card();
+        text(c, "补签", 18, R.color.text);
+        final int d = store.canMakeUp();
+        text(c, "每周一次，补最近 7 天里没守住或用过放行的一天。", 15, R.color.sub);
+        if (d == Days.NO_DAY) text(c, "现在没有需要补的，或本周已经用过。", 15, R.color.sub);
+        else button(c, "补签 " + date(d), true, new View.OnClickListener() {
+            @Override public void onClick(View x) { store.makeUp(d); build(); }
+        });
+    }
+
+    private static String date(int d) {
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+        c.setTimeInMillis(d * 86_400_000L);
+        return (c.get(Calendar.MONTH) + 1) + " 月 " + c.get(Calendar.DAY_OF_MONTH) + " 日";
+    }
+
+    private void settings() {
+        LinearLayout c = card();
+        text(c, "固定时段（每天）", 18, R.color.text);
+        button(c, "开始　" + Rules.hhmm(store.start()), false, new View.OnClickListener() {
             @Override public void onClick(View v) { pick(true); }
         });
-        e.setOnClickListener(new View.OnClickListener() {
+        button(c, "结束　" + Rules.hhmm(store.end()), false, new View.OnClickListener() {
             @Override public void onClick(View v) { pick(false); }
         });
+
+        c = card();
+        text(c, "自选时段", 18, R.color.text);
+        final List<Days.Period> ps = store.custom();
+        if (ps.isEmpty()) text(c, "比如下午专心工作的两小时。", 15, R.color.sub);
+        for (int i = 0; i < ps.size(); i++) {
+            final int n = i;
+            Days.Period p = ps.get(i);
+            button(c, Rules.hhmm(p.start) + "–" + Rules.hhmm(p.end) + "　" + week(p.mask), false, new View.OnClickListener() {
+                @Override public void onClick(View v) { deletePeriod(n); }
+            });
+        }
+        button(c, "添加时段", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { addPeriod(); }
+        });
+
+        c = card();
+        text(c, "每日打卡", 18, R.color.text);
+        for (int i = 0; i < Store.HABITS; i++) {
+            final int n = i;
+            if (i == 2 && store.habit(2).isEmpty()) {
+                button(c, "添加一项", false, new View.OnClickListener() {
+                    @Override public void onClick(View v) { nameHabit(); }
+                });
+                continue;
+            }
+            Switch sw = plainSwitch(c, store.habit(i), store.habitOn(i));
+            sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton b, boolean on) { store.habitOn(n, on); }
+            });
+            button(c, "时间　" + Rules.hhmm(store.habitTime(i)), false, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    time(store.habitTime(n), store.habit(n) + "时间", new Pick() {
+                        @Override public void set(int t) { store.habitTime(n, t); build(); }
+                    });
+                }
+            });
+            if (i == 2) button(c, "改名字", false, new View.OnClickListener() {
+                @Override public void onClick(View v) { nameHabit(); }
+            });
+        }
+
+        c = card();
+        text(c, "激励语", 18, R.color.text);
+        for (int i = 0; i < Store.GROUPS.length; i++) {
+            final int g = i;
+            button(c, Store.GROUPS[i] + "（" + store.words(i).split("\\s*\n\\s*").length + " 句）", false, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    edit(Store.GROUPS[g] + "：每行一句，清空则恢复默认", store.words(g), true, new Text() {
+                        @Override public void set(String s) { store.words(g, s); build(); }
+                    });
+                }
+            });
+        }
+
+        c = card();
+        text(c, "奖励", 18, R.color.text);
+        for (final int g : Days.GOALS) {
+            String r = store.reward(g);
+            button(c, g + " 天　" + (r.isEmpty() ? "还没写" : r), false, new View.OnClickListener() {
+                @Override public void onClick(View v) { editReward(g); }
+            });
+        }
 
         c = card();
         text(c, "拦截哪些", 18, R.color.text);
@@ -128,22 +345,6 @@ public class MainActivity extends Activity {
             });
         }
 
-        if (lastWindow) {
-            c = card();
-            text(c, "紧急放行", 18, R.color.text);
-            releaseText = text(c, "", 15, R.color.sub);
-            release = button(c, "", false, new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    long now = System.currentTimeMillis();
-                    boolean busy = Rules.waiting(now, store.releaseAt()) || Rules.released(now, store.releaseAt());
-                    store.releaseAt(busy ? 0 : now);
-                    update();
-                }
-            });
-        } else {
-            release = null;
-        }
-
         c = card();
         text(c, "没拦住怎么办", 18, R.color.text);
         text(c, "先按“防止被系统关掉”设置一遍。如果只是视频号拦不住，多半是微信改了页面，打开一次视频号，再把识别记录截图发给 Claude。",
@@ -154,10 +355,110 @@ public class MainActivity extends Activity {
         button(c, "识别记录", false, new View.OnClickListener() {
             @Override public void onClick(View v) { showLog(); }
         });
-        update();
+    }
+
+    private interface Pick { void set(int minute); }
+    private interface Text { void set(String s); }
+
+    private void time(int m, String title, final Pick p) {
+        TimePickerDialog d = new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
+            @Override public void onTimeSet(TimePicker v, int hour, int min) { p.set(hour * 60 + min); }
+        }, m / 60, m % 60, true);
+        d.setTitle(title);
+        d.show();
+    }
+
+    private void edit(String title, String value, boolean multi, final Text t) {
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | (multi ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+        e.setText(value);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { t.set(e.getText().toString().trim()); }
+                }).show();
+    }
+
+    private void editReward(final int g) {
+        edit("守住 " + g + " 天，奖励自己什么？", store.reward(g), false, new Text() {
+            @Override public void set(String s) { store.reward(g, s); build(); }
+        });
+    }
+
+    private void nameHabit() {
+        edit("想坚持的事，比如看书", store.habit(2), false, new Text() {
+            @Override public void set(String s) { store.habit(2, s); store.habitOn(2, !s.isEmpty()); build(); }
+        });
+    }
+
+    private static final String[] WEEK = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+
+    private static String week(int mask) {
+        if (mask == 127) return "每天";
+        if (mask == 31) return "工作日";
+        if (mask == 96) return "周末";
+        StringBuilder b = new StringBuilder("周");
+        for (int i = 0; i < 7; i++) if ((mask >> i & 1) == 1) b.append(WEEK[i].charAt(1));
+        return b.toString();
+    }
+
+    private void addPeriod() {
+        time(14 * 60, "几点开始", new Pick() {
+            @Override public void set(final int s) {
+                time((s + 120) % 1440, "几点结束", new Pick() {
+                    @Override public void set(final int e) {
+                        if (s == e) {
+                            Toast.makeText(MainActivity.this, "开始和结束不能相同", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        final boolean[] on = {true, true, true, true, true, true, true};
+                        new AlertDialog.Builder(MainActivity.this).setTitle("哪几天（开始后不能删）")
+                                .setMultiChoiceItems(WEEK, on, new DialogInterface.OnMultiChoiceClickListener() {
+                                    @Override public void onClick(DialogInterface d, int i, boolean v) { on[i] = v; }
+                                })
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("添加", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int w) {
+                                        int mask = 0;
+                                        for (int i = 0; i < 7; i++) if (on[i]) mask |= 1 << i;
+                                        if (mask == 0) return;
+                                        List<Days.Period> l = store.custom();
+                                        l.add(new Days.Period(s, e, mask));
+                                        store.custom(l);
+                                        build();
+                                    }
+                                }).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void deletePeriod(final int n) {
+        if (store.inWindow()) { locked(); return; }
+        new AlertDialog.Builder(this).setTitle("删除这个时段？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (store.inWindow()) { locked(); return; }
+                        List<Days.Period> l = store.custom();
+                        if (n < l.size()) l.remove(n);
+                        store.custom(l);
+                        build();
+                    }
+                }).show();
+    }
+
+    private void half(LinearLayout row, String s, View.OnClickListener l) {
+        Button b = button(row, s, false, l);
+        b.setLayoutParams(new LinearLayout.LayoutParams(0, dp(54), 1));
     }
 
     private void update() {
+        if (status == null) return;
         boolean on = serviceEnabled();
         long now = System.currentTimeMillis();
         long at = store.releaseAt();
@@ -173,16 +474,14 @@ public class MainActivity extends Activity {
             enable.setText("去重新打开");
         } else if (store.blockingNow()) {
             status.setText("拦截中");
-            detail.setText(Rules.hhmm(store.end()) + " 解除");
+            detail.setText(store.until() + " 解除，微信聊天和电话照常用");
         } else if (store.inWindow()) {
             status.setText("临时放行中");
             detail.setText("还剩 " + mmss(at + Rules.WAIT_MS + Rules.OPEN_MS - now));
-        } else if (store.start() == store.end()) {
-            status.setText("没有设置时段");
-            detail.setText("开始和结束时间相同，不会拦截。");
         } else {
-            status.setText("现在可以看");
-            detail.setText(Rules.hhmm(store.start()) + " 开始拦截");
+            long next = Days.nextStart(Store.localNow(), store.all());
+            status.setText(next < 0 ? "没有设置时段" : "现在可以看");
+            detail.setText(next < 0 ? "去“设置”里选好时间才会拦截。" : Rules.hhmm(Days.minute(next)) + " 开始拦截");
         }
         if (release != null) {
             if (Rules.waiting(now, at)) {
@@ -192,7 +491,7 @@ public class MainActivity extends Activity {
                 releaseText.setText("放行中，到时间自动恢复拦截。");
                 release.setText("提前结束放行");
             } else {
-                releaseText.setText("真有需要时，申请后等 10 分钟，可以看 15 分钟。");
+                releaseText.setText("真有需要时，申请后等 10 分钟，可以看 15 分钟。固定时段里用了，当天是灰月亮。");
                 release.setText("申请放行");
             }
         }
@@ -202,12 +501,7 @@ public class MainActivity extends Activity {
 
     /** 拦截时段内只能加强，不能放松。 */
     private void toggle(LinearLayout parent, String name, boolean on, final Toggle t) {
-        final Switch sw = new Switch(this);
-        sw.setText(name);
-        sw.setTextSize(16);
-        sw.setTextColor(getColor(R.color.text));
-        sw.setMinHeight(dp(52));
-        sw.setChecked(on);
+        Switch sw = plainSwitch(parent, name, on);
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean v) {
                 if (!v && store.inWindow()) {
@@ -218,24 +512,34 @@ public class MainActivity extends Activity {
                 t.set(v);
             }
         });
+    }
+
+    private Switch plainSwitch(LinearLayout parent, String name, boolean on) {
+        Switch sw = new Switch(this);
+        sw.setText(name);
+        sw.setTextSize(16);
+        sw.setTextColor(getColor(R.color.text));
+        sw.setMinHeight(dp(52));
+        sw.setChecked(on);
         parent.addView(sw, new LinearLayout.LayoutParams(-1, -2));
+        return sw;
     }
 
     private void locked() {
-        Toast.makeText(this, "拦截时段内不能放松设置，" + Rules.hhmm(store.end()) + " 以后再改", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "拦截时段内不能放松设置，" + store.until() + " 以后再改", Toast.LENGTH_LONG).show();
     }
 
     private void pick(final boolean start) {
         if (store.inWindow()) { locked(); return; }
-        int m = start ? store.start() : store.end();
-        new TimePickerDialog(this, new TimePickerDialog.OnTimeSetListener() {
-            @Override public void onTimeSet(TimePicker v, int hour, int min) {
-                int t = hour * 60 + min;
+        time(start ? store.start() : store.end(), start ? "几点开始" : "几点结束", new Pick() {
+            @Override public void set(int t) {
+                if (store.inWindow()) { locked(); return; }
+                store.settle();
                 store.times(start ? t : store.start(), start ? store.end() : t);
                 store.releaseAt(0);
                 build();
             }
-        }, m / 60, m % 60, true).show();
+        });
     }
 
     private void addApps() {

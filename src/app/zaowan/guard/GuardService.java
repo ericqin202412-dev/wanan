@@ -1,11 +1,13 @@
 package app.zaowan.guard;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.PixelFormat;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -38,7 +40,11 @@ public class GuardService extends AccessibilityService {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             h.removeCallbacks(this);
+            store.alive();
+            store.noteRelease();
+            store.settle();
             check();
+            remind();
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (pm.isInteractive()) h.postDelayed(this, 15_000);
         }
@@ -63,6 +69,7 @@ public class GuardService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         store = new Store(this);
         running = true;
+        store.connected(System.currentTimeMillis() - SystemClock.elapsedRealtime());
         if (!registered) {
             IntentFilter f = new IntentFilter(Intent.ACTION_USER_PRESENT);
             f.addAction(Intent.ACTION_SCREEN_ON);
@@ -110,52 +117,91 @@ public class GuardService extends AccessibilityService {
         h.postDelayed(recheck, 1_000);
     }
 
-    private void showCover() {
-        h.removeCallbacks(hide);
-        if (cover == null) {
-            float d = getResources().getDisplayMetrics().density;
-            int pad = (int) (32 * d);
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setGravity(Gravity.CENTER);
-            box.setPadding(pad, pad, pad, pad);
-            box.setBackgroundColor(0xFF1A2052);
-            box.setClickable(true);
-            TextView t = new TextView(this);
-            t.setText("现在不刷视频");
-            t.setTextColor(0xFFFFD98A);
-            t.setTextSize(30);
-            t.setGravity(Gravity.CENTER);
-            TextView s = new TextView(this);
-            s.setText(Rules.hhmm(store.end()) + " 以后再看");
-            s.setTextColor(0xFFE4E7FF);
-            s.setTextSize(18);
-            s.setGravity(Gravity.CENTER);
-            s.setPadding(0, (int) (12 * d), 0, (int) (32 * d));
-            Button b = new Button(this);
-            b.setText("知道了");
-            b.setTextSize(16);
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { hideCover(); }
-            });
-            box.addView(t);
-            box.addView(s);
-            box.addView(b, new LinearLayout.LayoutParams((int) (160 * d), (int) (52 * d)));
-            // 不抢焦点，这样“返回”会作用在下面的微信上
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.OPAQUE);
-            try {
-                ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(box, lp);
-                cover = box;
-            } catch (RuntimeException ex) {
-                log("提示页显示失败：" + ex.getClass().getSimpleName());
-            }
+    /** 解锁状态下才提醒打卡或兑现奖励，通话时不打扰。 */
+    private void remind() {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (cover != null || !pm.isInteractive() || km.isKeyguardLocked()
+                || am.getMode() != AudioManager.MODE_NORMAL) return;
+        final int goal = store.unclaimed();
+        if (store.announce(goal)) {
+            String r = store.reward(goal);
+            show("守住 " + goal + " 天了！", r.isEmpty() ? "给自己一个奖励吧。" : "说好的奖励：" + r, null, null, 12_000);
+            return;
         }
-        h.postDelayed(hide, 4_000);   // 自动消失，不会挡住来电等
+        final int i = store.dueHabit();
+        if (i < 0) return;
+        String t = i == 0 ? "该准备睡了" : i == 1 ? "早上好" : "到时间了：" + store.habit(i);
+        String s = i == 0 ? "打个卡，然后把手机放远一点。" : i == 1 ? "起来了就打个卡，今天开了个好头。" : "做完记得打卡。";
+        show(t, s, "打卡：" + store.habit(i), new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int d = Days.checkInDay(Store.localNow(), store.habitTime(i));
+                if (d != Days.NO_DAY) store.check(d, i);
+                hideCover();
+            }
+        }, 12_000);
+    }
+
+    private void showCover() {
+        int n = store.total();
+        show(store.word(), (n > 0 ? "已守住 " + n + " 天 · " : "") + store.until() + " 以后再看", null, null, 6_000);
+    }
+
+    /** 过几秒自动消失，不会一直挡住来电等。 */
+    private void show(String title, String sub, String action, View.OnClickListener l, long ms) {
+        hideCover();
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (32 * d);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(pad, pad, pad, pad);
+        box.setBackgroundColor(0xFF1A2052);
+        box.setClickable(true);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(0xFFFFD98A);
+        t.setTextSize(26);
+        t.setLineSpacing(0, 1.25f);
+        t.setGravity(Gravity.CENTER);
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextColor(0xFFE4E7FF);
+        s.setTextSize(17);
+        s.setGravity(Gravity.CENTER);
+        s.setPadding(0, (int) (16 * d), 0, (int) (32 * d));
+        box.addView(t);
+        box.addView(s);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams((int) (200 * d), (int) (54 * d));
+        if (action != null) {
+            Button b = new Button(this);
+            b.setText(action);
+            b.setTextSize(16);
+            b.setOnClickListener(l);
+            box.addView(b, bp);
+        }
+        Button b = new Button(this);
+        b.setText(action == null ? "知道了" : "稍后");
+        b.setTextSize(16);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { hideCover(); }
+        });
+        box.addView(b, bp);
+        // 不抢焦点，这样“返回”会作用在下面的微信上
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE);
+        try {
+            ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(box, lp);
+            cover = box;
+        } catch (RuntimeException ex) {
+            log("提示页显示失败：" + ex.getClass().getSimpleName());
+        }
+        h.postDelayed(hide, ms);
     }
 
     private void hideCover() {
@@ -177,6 +223,7 @@ public class GuardService extends AccessibilityService {
 
     @Override public void onDestroy() {
         running = false;
+        if (store != null) store.off(true);
         h.removeCallbacksAndMessages(null);
         hideCover();
         if (registered) unregisterReceiver(screen);

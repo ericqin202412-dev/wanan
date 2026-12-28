@@ -8,6 +8,11 @@ public final class Rules {
 
     private Rules() {}
 
+    /** 向下取整的除法和取余。 */
+    public static long div(long a, long b) { return (a - mod(a, b)) / b; }
+    public static long mod(long a, long b) { return (a % b + b) % b; }
+    public static int mod(int a, int b) { return (a % b + b) % b; }
+
     /** 时间用“当天第几分钟”表示；起止相同视为不拦截；支持跨零点。 */
     public static boolean inWindow(int now, int start, int end) {
         if (start == end) return false;

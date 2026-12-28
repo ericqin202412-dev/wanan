@@ -466,11 +466,11 @@ public class MainActivity extends Activity {
         status.setTextColor(getColor(on && GuardService.running ? R.color.text : R.color.warn));
         if (!on) {
             status.setText("还没开启");
-            detail.setText("在无障碍设置里找到“早晚不刷”并打开（可能在“已下载的应用”或“已安装的服务”里）。");
+            detail.setText("在无障碍设置里找到“晚安”并打开（可能在“已下载的应用”或“已安装的服务”里）。");
             enable.setText("去开启");
         } else if (!GuardService.running) {
             status.setText("被系统停掉了");
-            detail.setText("请在无障碍设置里把“早晚不刷”关掉再重新打开。");
+            detail.setText("请在无障碍设置里把“晚安”关掉再重新打开。");
             enable.setText("去重新打开");
         } else if (store.blockingNow()) {
             status.setText("拦截中");
@@ -566,8 +566,8 @@ public class MainActivity extends Activity {
     private void keepAlive() {
         new AlertDialog.Builder(this).setTitle("防止被系统关掉")
                 .setMessage("OPPO：在应用信息页的“耗电管理”里，允许自启动和完全后台行为。\n\n"
-                        + "华为：打开“设置 → 应用和服务 → 应用启动管理”，关掉“早晚不刷”的自动管理，三个开关全部打开。\n\n"
-                        + "两部都建议：打开多任务界面，把“早晚不刷”锁定，避免一键清理时被关掉。\n\n"
+                        + "华为：打开“设置 → 应用和服务 → 应用启动管理”，关掉“晚安”的自动管理，三个开关全部打开。\n\n"
+                        + "两部都建议：打开多任务界面，把“晚安”锁定，避免一键清理时被关掉。\n\n"
                         + "不同系统版本的菜单名称可能略有不同。")
                 .setNegativeButton("关闭", null)
                 .setPositiveButton("打开应用信息", new DialogInterface.OnClickListener() {

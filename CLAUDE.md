@@ -38,4 +38,4 @@ ColorOS 16（安卓 16）和 HarmonyOS 4.2。**截至 1.2 还没有收到真机�
 3. 运行 `./build.sh`，再运行 `test/sim/run.sh`，应以 `ALL OK` 结束（模拟测试用的是当前时间，临近零点偶尔可能误报）。
 4. 核对签名：`apksigner verify --print-certs out/zaowan.apk`，SHA-256 应为
    `cfad2e05e6741386a37e0bf01c17c3f54e2d35b87cdf5047f9cdeae9ee8fc117`。
-5. 复制为 `apk/晚安-版本号.apk`，更新 `CHANGELOG.md`（写上对应的提交号），提交并推送。
+5. 复制为 `apk/晚安-版本号.apk`，更新 `README.md` 和 `README.en.md` 里的版本号，更新 `CHANGELOG.md`（写上对应的提交号），提交并推送。

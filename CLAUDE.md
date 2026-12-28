@@ -33,7 +33,7 @@
 ColorOS 16（安卓 16）和 HarmonyOS 4.2。**截至 1.2 还没有收到真机测试结果**，先问用户拦截抖音和视频号是否有效。
 
 ## 发布新版本
-1. 把原来的 `sign.jks` 放到项目根目录。它**不在仓库里**，用户手里的“晚安 源代码.zip”中有一份。没有它就不能覆盖安装，用户得卸载重装并丢失记录。不要把它提交到仓库。
+1. 把原来的 `sign.jks` 放到项目根目录。它**不在本仓库里**，保存在私有仓库 `ericqin202412-dev/wanan-key`，用户手里的“晚安 源代码.zip”中也有一份。没有它就不能覆盖安装，用户得卸载重装并丢失记录。不要把它提交到本仓库（公开的）。
 2. 在 `AndroidManifest.xml` 里增加 `versionCode` 和 `versionName`。
 3. 运行 `./build.sh`，再运行 `test/sim/run.sh`，应以 `ALL OK` 结束（模拟测试用的是当前时间，临近零点偶尔可能误报）。
 4. 核对签名：`apksigner verify --print-certs out/zaowan.apk`，SHA-256 应为

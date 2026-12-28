@@ -39,6 +39,10 @@ sudo apt install aapt apksigner zipalign dalvik-exchange libandroid-23-java defa
 - 微信改版后，视频号的识别可能失效。App 里的“识别记录”会显示最近的微信页面名，对应的规则在 `Rules.java`。
 - 部分手机会清理后台，需要允许自启动和后台运行。
 
+## 使用许可
+
+可以免费下载和使用，也可以原样转发。**修改、发布修改版或商用，要先经作者同意**：请[提一个 Issue](https://github.com/ericqin202412-dev/wanan/issues)，写明想改什么、怎么用。想帮忙改进，可以直接提交合并请求。完整说明见 [LICENSE](LICENSE)。
+
 ## 更多
 
 - [更新记录](CHANGELOG.md)，历史安装包在 `apk` 文件夹

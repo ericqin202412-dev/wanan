@@ -44,6 +44,10 @@ The signing key, `sign.jks`, isn't in this repository. To install over an existi
 - A WeChat update may stop the app from recognising Channels. “识别记录” (Recognition log) in the app lists recent WeChat screen names, and the matching rules are in `Rules.java`.
 - Some phones close background apps. Allow the app to start automatically and run in the background.
 
+## Terms of use
+
+You may download and use the app for free, and pass it on unmodified. **Modifying it, publishing a modified version or using it commercially needs the author's permission first**: please [open an issue](https://github.com/ericqin202412-dev/wanan/issues) saying what you want to change and how you'll use it. To help improve the app, you can submit a pull request directly. See [LICENSE](LICENSE) for the full terms.
+
 ## More
 
 - [Changelog](CHANGELOG.md) (in Chinese). Older APKs are in the `apk` folder.

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#12141C</color><color name="card">#1E212D</color>
+    <color name="text">#ECEEF6</color><color name="sub">#A3A9BD</color>
+    <color name="accent">#A9B5FF</color><color name="onAccent">#161A33</color>
+    <color name="warn">#FFB082</color>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,44 @@
+package app.zaowan.guard;
+
+/** 不依赖安卓系统的判断逻辑，可以在电脑上直接测试。 */
+public final class Rules {
+    public static final String WECHAT = "com.tencent.mm";
+    public static final long WAIT_MS = 10 * 60_000L;
+    public static final long OPEN_MS = 15 * 60_000L;
+
+    private Rules() {}
+
+    /** 时间用“当天第几分钟”表示；起止相同视为不拦截；支持跨零点。 */
+    public static boolean inWindow(int now, int start, int end) {
+        if (start == end) return false;
+        return start < end ? (now >= start && now < end) : (now >= start || now < end);
+    }
+
+    /** 视频号（含转发到聊天里的视频号视频、直播）以及看一看里的视频页。 */
+    public static boolean isWeChatVideo(String cls) {
+        if (cls == null) return false;
+        return cls.startsWith("com.tencent.mm.plugin.finder.")
+                || cls.startsWith("com.tencent.mm.plugin.topstory.ui.video.");
+    }
+
+    /** 是微信的一个完整页面，而不是弹窗、菜单之类。 */
+    public static boolean isWeChatPage(String cls) {
+        return cls != null && cls.startsWith("com.tencent.mm.")
+                && (cls.endsWith("UI") || cls.endsWith("Activity"));
+    }
+
+    /** 紧急放行：申请后先等 10 分钟，再开放 15 分钟。 */
+    public static boolean released(long now, long requestedAt) {
+        long d = now - requestedAt;
+        return requestedAt > 0 && d >= WAIT_MS && d < WAIT_MS + OPEN_MS;
+    }
+
+    public static boolean waiting(long now, long requestedAt) {
+        long d = now - requestedAt;
+        return requestedAt > 0 && d >= 0 && d < WAIT_MS;
+    }
+
+    public static String hhmm(int m) {
+        return m / 60 + ":" + (m % 60 < 10 ? "0" : "") + m % 60;
+    }
+}

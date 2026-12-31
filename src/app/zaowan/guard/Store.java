@@ -47,6 +47,10 @@ final class Store {
         p.edit().putStringSet("blocked", s).apply();
     }
 
+    /** “自启动、锁定后台”系统不告诉应用有没有设好，只能由用户自己确认。 */
+    boolean flag(String k) { return p.getBoolean(k, false); }
+    void flag(String k, boolean on) { p.edit().putBoolean(k, on).apply(); }
+
     long releaseAt() { return p.getLong("release", 0); }
     void releaseAt(long t) { p.edit().putLong("release", t).apply(); }
 

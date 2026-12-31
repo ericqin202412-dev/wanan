@@ -18,13 +18,27 @@ An Android app that blocks short videos during the hours you choose, to help you
   - Stars: that day's check-ins.
 - **Rewards and encouragement**: write your own rewards for 3, 7, 21, 50 and 100 days, and edit the messages shown when an app is blocked.
 
-The app requests no permissions, including internet access. It uses an accessibility service to see which app and screen is open, and doesn't read the text on screen. All records stay on the phone.
+- **Stays running**: shows an ongoing notification, and alerts you if the system stops it. It can also be set up to recover by itself.
+
+The app has no internet permission. It only asks for notifications, background running and a check at startup. It uses an accessibility service to see which app and screen is open, and doesn't read the text on screen. All records stay on the phone.
 
 ## Install
 
-Download the newest file in the `apk` folder (currently `晚安-1.2.apk`) and open it on your phone. Then tap “去开启” (Turn on) in the app and enable its accessibility service.
+Download the newest file in the `apk` folder (currently `晚安-1.3.apk`) and open it on your phone. Then tap “去开启” (Turn on) in the app and enable its accessibility service.
 
 It needs Android 8.0 or later, or a HarmonyOS 4.x phone that can install APKs. It can't be installed on HarmonyOS 5 or later.
+
+## Keep it running
+
+On the 今天 (Today) page, finish the three steps in the “让它不容易被关掉” card: allow background running, allow notifications, then turn on auto-launch and lock the app in the recent apps screen.
+
+**Automatic recovery (optional, needs a computer once).** If the phone still stops it, turn on USB debugging (on OPPO, also “禁止权限监控”, Disable permission monitoring), connect the phone, and run this with Google's [platform-tools](https://developer.android.com/tools/releases/platform-tools):
+
+```
+adb shell pm grant app.zaowan.guard android.permission.WRITE_SECURE_SETTINGS
+```
+
+Then turn both options off again. The permission can change some system settings; the app only uses it to switch its own accessibility service back on after the system stops it, never after you turn it off yourself. The code is in `KeepAlive.java`. To undo, use `revoke` instead of `grant`.
 
 ## Build it yourself
 

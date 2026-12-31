@@ -14,6 +14,7 @@ import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -64,6 +65,8 @@ public class MainActivity extends Activity {
         @Override public void run() {
             // 刚打开时服务可能还在启动，持续 10 秒没运行才算被停
             notRunning = GuardService.running ? 0 : notRunning + 1;
+            if (notRunning == 3 && KeepAlive.enabled(MainActivity.this) && KeepAlive.canHeal(MainActivity.this))
+                KeepAlive.heal(getApplicationContext());
             if (notRunning == 10) store.off(false);
             store.noteRelease();
             store.settle();
@@ -98,11 +101,13 @@ public class MainActivity extends Activity {
             int d = Days.checkInDay(now, store.habitTime(i));
             b.append(d).append(d != Days.NO_DAY && store.checked(d, i)).append(' ');
         }
+        b.append(KeepAlive.unrestricted(this)).append(KeepAlive.canNotify(this)).append(store.flag("vendor")).append(' ');
         return b.append(Days.day(now)).append(' ').append(store.total()).toString();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        KeepAlive.schedule(getApplicationContext());
         build();
         loadApps();
         h.removeCallbacks(refresh);
@@ -149,8 +154,18 @@ public class MainActivity extends Activity {
         status = text(c, "", 26, R.color.text);
         detail = text(c, "", 15, R.color.sub);
         enable = button(c, "去开启", true, new View.OnClickListener() {
-            @Override public void onClick(View v) { open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+            @Override public void onClick(View v) {
+                if (KeepAlive.canHeal(MainActivity.this)) KeepAlive.heal(getApplicationContext());
+                else open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            }
         });
+
+        if (!KeepAlive.unrestricted(this) || !KeepAlive.canNotify(this) || !store.flag("vendor")) {
+            c = card();
+            text(c, "让它不容易被关掉", 18, R.color.text);
+            text(c, "手机省电时会停掉后台应用。把下面的都设好，就不用每天重新打开了。", 15, R.color.sub);
+            steps(c, false);
+        }
 
         c = card();
         final int total = store.total(), due = store.unclaimed(), next = Days.nextGoal(total);
@@ -194,6 +209,37 @@ public class MainActivity extends Activity {
             });
         }
         update();
+    }
+
+    /** 防止被系统关掉的几步。all 为 false 时只列没设好的。 */
+    private void steps(LinearLayout c, boolean all) {
+        boolean battery = KeepAlive.unrestricted(this), notify = KeepAlive.canNotify(this), vendor = store.flag("vendor");
+        if (all || !battery) button(c, "允许后台运行" + (battery ? "　已设好" : ""), !battery, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (KeepAlive.unrestricted(MainActivity.this)) { appInfo(); return; }
+                open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.fromParts("package", getPackageName(), null)));
+            }
+        });
+        if (all || !notify) button(c, "允许显示通知" + (notify ? "　已设好" : ""), !notify, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                // 安卓 13 起要先弹窗询问；问过一次以后系统可能不再弹，直接去设置页
+                if (Build.VERSION.SDK_INT >= 33 && !store.flag("asked")) {
+                    store.flag("asked", true);
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                } else {
+                    open(new Intent("android.settings.APP_NOTIFICATION_SETTINGS")
+                            .putExtra("android.provider.extra.APP_PACKAGE", getPackageName()));
+                }
+            }
+        });
+        if (all || !vendor) button(c, "自启动和锁定后台" + (vendor ? "　已设好" : ""), !vendor, new View.OnClickListener() {
+            @Override public void onClick(View v) { keepAlive(); }
+        });
+    }
+
+    private void appInfo() {
+        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
     }
 
     private void habitRow(LinearLayout c, final int i) {
@@ -346,12 +392,15 @@ public class MainActivity extends Activity {
         }
 
         c = card();
+        text(c, "防止被系统关掉", 18, R.color.text);
+        steps(c, true);
+        text(c, KeepAlive.canHeal(this) ? "自动恢复：已开启。万一被停掉，会自己重新打开。"
+                : "自动恢复：未开启。需要连一次电脑，步骤见 GitHub 说明。", 15, R.color.sub);
+
+        c = card();
         text(c, "没拦住怎么办", 18, R.color.text);
-        text(c, "先按“防止被系统关掉”设置一遍。如果只是视频号拦不住，多半是微信改了页面，打开一次视频号，再把识别记录截图发给 Claude。",
+        text(c, "先把上面“防止被系统关掉”的几步设好。如果只是视频号拦不住，多半是微信改了页面，打开一次视频号，再把识别记录截图发给 Claude。",
                 15, R.color.sub);
-        button(c, "防止被系统关掉", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { keepAlive(); }
-        });
         button(c, "识别记录", false, new View.OnClickListener() {
             @Override public void onClick(View v) { showLog(); }
         });
@@ -459,7 +508,7 @@ public class MainActivity extends Activity {
 
     private void update() {
         if (status == null) return;
-        boolean on = serviceEnabled();
+        boolean on = KeepAlive.enabled(this);
         long now = System.currentTimeMillis();
         long at = store.releaseAt();
         enable.setVisibility(on && GuardService.running ? View.GONE : View.VISIBLE);
@@ -470,8 +519,9 @@ public class MainActivity extends Activity {
             enable.setText("去开启");
         } else if (!GuardService.running) {
             status.setText("被系统停掉了");
-            detail.setText("请在无障碍设置里把“晚安”关掉再重新打开。");
-            enable.setText("去重新打开");
+            boolean auto = KeepAlive.canHeal(this);
+            detail.setText(auto ? "正在自动恢复，几秒后还没好就点下面的按钮。" : "请在无障碍设置里把“晚安”关掉再重新打开。");
+            enable.setText(auto ? "立即恢复" : "去重新打开");
         } else if (store.blockingNow()) {
             status.setText("拦截中");
             detail.setText(store.until() + " 解除，微信聊天和电话照常用");
@@ -565,16 +615,15 @@ public class MainActivity extends Activity {
 
     private void keepAlive() {
         new AlertDialog.Builder(this).setTitle("防止被系统关掉")
-                .setMessage("OPPO：在应用信息页的“耗电管理”里，允许自启动和完全后台行为。\n\n"
+                .setMessage("OPPO：点“打开应用信息”，进“耗电管理”，把完全允许后台行为、允许自启动、允许关联启动都打开；有“管理闲置应用”的话关掉它。\n\n"
                         + "华为：打开“设置 → 应用和服务 → 应用启动管理”，关掉“晚安”的自动管理，三个开关全部打开。\n\n"
-                        + "两部都建议：打开多任务界面，把“晚安”锁定，避免一键清理时被关掉。\n\n"
+                        + "两部都建议：打开多任务界面，把“晚安”锁定，避免一键清理时被关掉。不要在应用信息页点“强行停止”。\n\n"
                         + "不同系统版本的菜单名称可能略有不同。")
-                .setNegativeButton("关闭", null)
+                .setNegativeButton("都设好了", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { store.flag("vendor", true); build(); }
+                })
                 .setPositiveButton("打开应用信息", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.fromParts("package", getPackageName(), null)));
-                    }
+                    @Override public void onClick(DialogInterface d, int w) { appInfo(); }
                 }).show();
     }
 
@@ -593,15 +642,6 @@ public class MainActivity extends Activity {
     }
 
     // ---------- 系统信息 ----------
-
-    private boolean serviceEnabled() {
-        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (s == null) return false;
-        for (String x : s.split(":"))
-            if (x.equals(getPackageName() + "/" + GuardService.class.getName())
-                    || x.equals(getPackageName() + "/.GuardService")) return true;
-        return false;
-    }
 
     private void loadApps() {
         final Context app = getApplicationContext();

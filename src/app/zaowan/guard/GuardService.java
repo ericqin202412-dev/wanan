@@ -35,11 +35,15 @@ public class GuardService extends AccessibilityService {
     private Store store;
     private View cover;
     private long lastBlock = -60_000;
-    private boolean registered;
+    private boolean registered, foreground, notify;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             h.removeCallbacks(this);
+            // 没成功就再试；通知权限刚打开时也要重发一次才看得到
+            boolean n = KeepAlive.canNotify(GuardService.this);
+            if (!foreground || n != notify) foreground = KeepAlive.foreground(GuardService.this);
+            notify = n;
             store.alive();
             store.noteRelease();
             store.settle();
@@ -76,6 +80,8 @@ public class GuardService extends AccessibilityService {
             registerReceiver(screen, f);
             registered = true;
         }
+        KeepAlive.clearAlert(this);
+        KeepAlive.schedule(this);
         tick.run();
     }
 
@@ -213,7 +219,7 @@ public class GuardService extends AccessibilityService {
         cover = null;
     }
 
-    private static void log(String s) {
+    static void log(String s) {
         String line = new SimpleDateFormat("HH:mm:ss ", Locale.CHINA).format(new Date()) + s;
         LOG.addFirst(line);
         while (LOG.size() > 40) LOG.removeLast();

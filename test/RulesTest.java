@@ -25,7 +25,15 @@ public class RulesTest {
         ok(Days.remindDay(mid + 330, 450, 1) == D, "remind wake");
         ok(Days.nextGoal(0) == 3 && Days.nextGoal(3) == 7 && Days.nextGoal(100) == 0, "goals");
     }
+    static void services() {
+        String me = "app.zaowan.guard", x = me + "/app.zaowan.guard.GuardService", o = "com.a/.S", p = "my.app.zaowan.guard/.S";
+        ok(Rules.hasService(x, me) && Rules.hasService(o + ":" + x, me) && !Rules.hasService(p, me)
+                && !Rules.hasService(null, me) && !Rules.hasService("", me), "has service");
+        ok(Rules.withoutService(o + ":" + x + ":" + p, me).equals(o + ":" + p) && Rules.withoutService(x, me).isEmpty()
+                && Rules.withoutService(null, me).isEmpty(), "without service");
+    }
     public static void main(String[] a) {
+        services();
         for (int m = 0; m < 1440; m++) {
             ok(Rules.inWindow(m, 0, 600) == (m < 600), "0-10 @" + m);
             ok(Rules.inWindow(m, 1410, 600) == (m >= 1410 || m < 600), "23:30-10 @" + m);

@@ -32,6 +32,17 @@ public final class Rules {
                 && (cls.endsWith("UI") || cls.endsWith("Activity"));
     }
 
+    /** 系统里已开启的无障碍服务用冒号隔开，每项是“包名/类名”。 */
+    public static boolean hasService(String list, String pkg) {
+        return list != null && (":" + list).contains(":" + pkg + "/");
+    }
+    public static String withoutService(String list, String pkg) {
+        StringBuilder b = new StringBuilder();
+        if (list != null) for (String x : list.split(":"))
+            if (x.length() > 0 && !x.startsWith(pkg + "/")) b.append(b.length() == 0 ? "" : ":").append(x);
+        return b.toString();
+    }
+
     /** 紧急放行：申请后先等 10 分钟，再开放 15 分钟。 */
     public static boolean released(long now, long requestedAt) {
         long d = now - requestedAt;

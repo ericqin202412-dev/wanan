@@ -10,9 +10,13 @@ public class Sim {
   public static final android.util.DisplayMetrics DM=new android.util.DisplayMetrics();
   public static Object res(){ try{ return U.allocateInstance(android.content.res.Resources.class);}catch(Exception e){throw new RuntimeException(e);} }
   static sun.misc.Unsafe U; static{ try{ Field f=sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); f.setAccessible(true); U=(sun.misc.Unsafe)f.get(null);}catch(Exception e){throw new RuntimeException(e);} DM.density=3; }
-  public static Object sys(String n){ try{ switch(n){ case "power":return U.allocateInstance(android.os.PowerManager.class); case "keyguard":return U.allocateInstance(android.app.KeyguardManager.class); case "audio":return U.allocateInstance(android.media.AudioManager.class); case "window":return Proxy.newProxyInstance(Sim.class.getClassLoader(),new Class[]{android.view.WindowManager.class},(p,m,a)->{if(m.getName().equals("addView"))shown++;return null;}); } }catch(Exception e){throw new RuntimeException(e);} return null; }
+  public static Object sys(String n){ try{ switch(n){ case "power":return U.allocateInstance(android.os.PowerManager.class); case "keyguard":return U.allocateInstance(android.app.KeyguardManager.class); case "notification":return U.allocateInstance(android.app.NotificationManager.class); case "alarm":return U.allocateInstance(android.app.AlarmManager.class); case "audio":return U.allocateInstance(android.media.AudioManager.class); case "window":return Proxy.newProxyInstance(Sim.class.getClassLoader(),new Class[]{android.view.WindowManager.class},(p,m,a)->{if(m.getName().equals("addView"))shown++;return null;}); } }catch(Exception e){throw new RuntimeException(e);} return null; }
   static int shown; static boolean enabled=true;
-  public static String secure(String k){ return k.equals("enabled_accessibility_services")&&enabled?"app.zaowan.guard/app.zaowan.guard.GuardService":null; }
+  public static boolean notify=true,secure; public static String action; static String list; static java.util.List<String> notes=new ArrayList<>(),puts=new ArrayList<>(); static java.util.List<Runnable> q=new ArrayList<>(); static boolean hold;
+  public static void note(String s){notes.add(s);} public static boolean put(String v){puts.add(v);list=v;return true;} public static boolean later(Runnable r){if(hold)q.add(r);return true;}
+  public static Object pending(){ try{ return U.allocateInstance(android.content.BroadcastReceiver.PendingResult.class);}catch(Exception e){throw new RuntimeException(e);} }
+  static void runAll(){ for(int i=0;i<9&&!q.isEmpty();i++){ java.util.List<Runnable> x=new ArrayList<>(q); q.clear(); for(Runnable r:x)r.run(); } }
+  public static String secure(String k){ return k.equals("enabled_accessibility_services")&&enabled?(list!=null?list:"com.other/.S:app.zaowan.guard/app.zaowan.guard.GuardService"):null; }
   static final Map<Object,String> T=new LinkedHashMap<>(); static final Map<Object,View.OnClickListener> C=new IdentityHashMap<>();
   public static void text(Object v,CharSequence s){ T.put(v,""+s);} public static void click(Object v,View.OnClickListener l){ C.put(v,l);} 
   public static void clear(){T.clear();C.clear();}
@@ -31,6 +35,7 @@ public class Sim {
   public static void line(float a,float b,float c,float d){ G.setColor(new Color(color)); G.setStroke(new BasicStroke(stroke)); G.draw(new Line2D.Float(a,b,c,d)); }
 
   static String pk,cl; 
+  static void recv() throws Exception { android.content.Context c=new MainActivity(); new WatchReceiver().onReceive(c,new android.content.Intent()); runAll(); }
   static void ev(GuardService g,Object[] st,int type) throws Exception{}
   public static void main(String[] x) throws Exception{
     long now=System.currentTimeMillis(), L0=Store.local(now); int today=Days.day(L0), min=Days.minute(L0);
@@ -65,6 +70,17 @@ public class Sim {
     build.invoke(a); press("日历"); screen("日历"); press("上个月"); press("设置"); screen("设置"); press("开始");
     M.put("start",0);M.put("end",0); build.invoke(a); M.put("periods","840,960,31;"); build.invoke(a); press("今天"); screen("无固定时段");
     enabled=false; build.invoke(a); screen("未开启");
+    // 防止被系统关掉
+    enabled=true; notes.clear(); g=new GuardService(); g.onServiceConnected(); ok(notes.contains("foreground1")&&notes.contains("alarm")&&notes.contains("cancel2"),"service goes foreground: "+notes);
+    notify=false; M.remove("vendor"); a=new MainActivity(); a.onCreate(null); build.invoke(a); screen("还没设好"); press("自启动和锁定后台"); press("允许后台运行"); press("允许显示通知");
+    notify=true; M.put("vendor",true); GuardService.running=false; clear(); build.invoke(a); screen("被停掉"); ok(!T.values().toString().contains("让它不容易被关掉"),"setup card hides when done");
+    press("设置"); screen("设置里的状态"); press("今天");
+    hold=true; q.clear();
+    action=KeepAlive.CHECK; notes.clear(); puts.clear(); recv(); ok(notes.contains("notify2")&&puts.isEmpty(),"stopped without permission -> reminder "+notes);
+    secure=true; notes.clear(); recv(); ok(puts.equals(java.util.Arrays.asList("com.other/.S","com.other/.S:app.zaowan.guard/app.zaowan.guard.GuardService")),"stopped with permission -> toggled, others kept "+puts);
+    clear(); build.invoke(a); screen("可自动恢复");
+    enabled=false; notes.clear(); puts.clear(); recv(); ok(puts.isEmpty()&&!notes.contains("notify2"),"switched off by user -> left alone");
+    enabled=true; GuardService.running=true; notes.clear(); recv(); ok(puts.isEmpty()&&!notes.contains("notify2"),"running -> nothing to do"); hold=false; secure=false;
     // 画出月历
     M.keySet().removeIf(k->k.matches("[dc]\\d+")); int first=today-Calendar.getInstance().get(Calendar.DAY_OF_MONTH)+1; int[] mk={1,1,1,3,1,1,2,1,4,1,1,1,1,1,1,2,1,1,3,1,1,1,1,1,1,1,1};
     for(int i=0;i<mk.length;i++){M.put("d"+(first+i),mk[i]);M.put("c"+(first+i),i%5==0?1:i%3==0?7:3);} 

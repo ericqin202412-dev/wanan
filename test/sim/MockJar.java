@@ -42,5 +42,19 @@ public class MockJar {
     body("android.graphics.Canvas","drawPath",H+"draw($1);",PH,PT);
     body("android.graphics.Canvas","drawText",H+"str($1,$2,$3);",S,"float","float",PT);
     body("android.graphics.Canvas","drawLine",H+"line($1,$2,$3,$4);","float","float","float","float",PT);
+    // 编译用的 API 23 里没有、程序用反射调用的部分
+    CtClass nc=P.makeClass("android.app.NotificationChannel"); nc.addConstructor(CtNewConstructor.make("public NotificationChannel(String a,CharSequence b,int c){}",nc)); names.add(nc.getName());
+    CtClass nm=P.get("android.app.NotificationManager"); nm.addMethod(CtNewMethod.make("public void createNotificationChannel(android.app.NotificationChannel c){}",nm)); nm.addMethod(CtNewMethod.make("public boolean areNotificationsEnabled(){return "+H+"notify;}",nm));
+    CtClass nb=P.get("android.app.Notification$Builder"); nb.addConstructor(CtNewConstructor.make("public Builder(android.content.Context c,String s){}",nb));
+    nb.getDeclaredMethod("build").setBody("return new android.app.Notification();");
+    body("android.app.NotificationManager","notify",H+"note(\"notify\"+$1);","int","android.app.Notification"); body("android.app.NotificationManager","cancel",H+"note(\"cancel\"+$1);","int");
+    body("android.app.Service","startForeground",H+"note(\"foreground\"+$1);","int","android.app.Notification");
+    body("android.app.AlarmManager","set",H+"note(\"alarm\");","int","long","android.app.PendingIntent");
+    body("android.os.PowerManager","isIgnoringBatteryOptimizations","return "+H+"notify;",S);
+    body("android.content.ContextWrapper","checkSelfPermission","return "+H+"secure?0:-1;",S); body("android.content.ContextWrapper","getApplicationContext","return this;");
+    body("android.provider.Settings$Secure","putString","return "+H+"put($3);","android.content.ContentResolver",S,S);
+    body("android.os.Handler","postDelayed","return "+H+"later($1);","java.lang.Runnable","long");
+    body("android.content.BroadcastReceiver","goAsync","return (android.content.BroadcastReceiver$PendingResult)"+H+"pending();");
+    body("android.content.Intent","getAction","return "+H+"action;");
     for(String n:names) P.get(n).writeFile(a[2]);
   }}

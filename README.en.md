@@ -24,13 +24,13 @@ The app has no internet permission. It only asks for notifications, background r
 
 ## Install
 
-Download the newest file in the `apk` folder (currently `晚安-1.3.apk`) and open it on your phone. Then tap “去开启” (Turn on) in the app and enable its accessibility service.
+Download the newest file in the `apk` folder (currently `晚安-1.4.apk`) and open it on your phone. Then tap “去开启” (Turn on) in the app and enable its accessibility service.
 
 It needs Android 8.0 or later, or a HarmonyOS 4.x phone that can install APKs. It can't be installed on HarmonyOS 5 or later.
 
 ## Keep it running
 
-On the 今天 (Today) page, finish the three steps in the “让它不容易被关掉” card: allow background running, allow notifications, then turn on auto-launch and lock the app in the recent apps screen.
+On the 今天 (Today) page, finish the four steps in the “让它不容易被关掉” card: allow background running, allow notifications, turn on auto-launch, then lock the app in the recent apps screen. After that the app hides itself from recents, because swiping it away also stops the blocking.
 
 **Automatic recovery (optional, needs a computer once).** If the phone still stops it, turn on USB debugging (on OPPO, also “禁止权限监控”, Disable permission monitoring), connect the phone, and run this with Google's [platform-tools](https://developer.android.com/tools/releases/platform-tools):
 

@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        KeepAlive.catchCrash(this);
         store = new Store(this);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -101,13 +102,14 @@ public class MainActivity extends Activity {
             int d = Days.checkInDay(now, store.habitTime(i));
             b.append(d).append(d != Days.NO_DAY && store.checked(d, i)).append(' ');
         }
-        b.append(KeepAlive.unrestricted(this)).append(KeepAlive.canNotify(this)).append(store.flag("vendor")).append(' ');
+        b.append(KeepAlive.unrestricted(this)).append(KeepAlive.canNotify(this)).append(store.flag("vendor")).append(store.flag("lock")).append(' ');
         return b.append(Days.day(now)).append(' ').append(store.total()).toString();
     }
 
     @Override protected void onResume() {
         super.onResume();
         KeepAlive.schedule(getApplicationContext());
+        KeepAlive.hide(this, store.flag("lock"));
         build();
         loadApps();
         h.removeCallbacks(refresh);
@@ -160,7 +162,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (!KeepAlive.unrestricted(this) || !KeepAlive.canNotify(this) || !store.flag("vendor")) {
+        if (!KeepAlive.unrestricted(this) || !KeepAlive.canNotify(this) || !store.flag("vendor") || !store.flag("lock")) {
             c = card();
             text(c, "让它不容易被关掉", 18, R.color.text);
             text(c, "手机省电时会停掉后台应用。把下面的都设好，就不用每天重新打开了。", 15, R.color.sub);
@@ -233,9 +235,33 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        if (all || !vendor) button(c, "自启动和锁定后台" + (vendor ? "　已设好" : ""), !vendor, new View.OnClickListener() {
+        if (all || !vendor) button(c, "允许自启动" + (vendor ? "　已设好" : ""), !vendor, new View.OnClickListener() {
             @Override public void onClick(View v) { keepAlive(); }
         });
+        boolean lock = store.flag("lock");
+        if (all || !lock) button(c, "锁定后台" + (lock ? "　已设好" : ""), !lock, new View.OnClickListener() {
+            @Override public void onClick(View v) { lockTask(); }
+        });
+    }
+
+    /** 先锁定再隐藏：隐藏后多任务里没有卡片，就锁不了了。 */
+    private void lockTask() {
+        KeepAlive.hide(this, false);
+        new AlertDialog.Builder(this).setTitle("锁定后台")
+                .setMessage("在多任务界面把“晚安”划掉，守护也会一起停掉。锁定后就不容易误关。\n\n"
+                        + "1. 先点“去锁定”关掉这个窗口。\n2. 打开多任务界面，点“晚安”卡片上的“•••”，选“锁定”。\n"
+                        + "3. 回到这里再点一次“锁定后台”，选“已经锁定”。\n\n"
+                        + "之后“晚安”会从多任务里隐藏，免得顺手划掉。要打开它，点桌面图标就行。")
+                .setNegativeButton("去锁定", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { store.flag("lock", false); build(); }
+                })
+                .setPositiveButton("已经锁定", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        store.flag("lock", true);
+                        KeepAlive.hide(MainActivity.this, true);
+                        build();
+                    }
+                }).show();
     }
 
     private void appInfo() {
@@ -399,11 +425,12 @@ public class MainActivity extends Activity {
 
         c = card();
         text(c, "没拦住怎么办", 18, R.color.text);
-        text(c, "先把上面“防止被系统关掉”的几步设好。如果只是视频号拦不住，多半是微信改了页面，打开一次视频号，再把识别记录截图发给 Claude。",
+        text(c, "先把上面“防止被系统关掉”的几步设好。如果只是视频号拦不住，多半是微信改了页面，打开一次视频号，再把运行记录截图发给 Claude。如果又被停掉了，也把运行记录截图发来，里面有系统记下的原因。",
                 15, R.color.sub);
-        button(c, "识别记录", false, new View.OnClickListener() {
+        button(c, "运行记录", false, new View.OnClickListener() {
             @Override public void onClick(View v) { showLog(); }
         });
+        text(c, "版本 " + version(), 15, R.color.sub);
     }
 
     private interface Pick { void set(int minute); }
@@ -520,7 +547,7 @@ public class MainActivity extends Activity {
         } else if (!GuardService.running) {
             status.setText("被系统停掉了");
             boolean auto = KeepAlive.canHeal(this);
-            detail.setText(auto ? "正在自动恢复，几秒后还没好就点下面的按钮。" : "请在无障碍设置里把“晚安”关掉再重新打开。");
+            detail.setText(auto ? "正在自动恢复，几秒后还没好就点下面的按钮。" : "点下面的按钮，进“已下载的应用 → 晚安”，把开关关掉再打开。那里显示“无法运行”也是这样处理。");
             enable.setText(auto ? "立即恢复" : "去重新打开");
         } else if (store.blockingNow()) {
             status.setText("拦截中");
@@ -614,10 +641,10 @@ public class MainActivity extends Activity {
     }
 
     private void keepAlive() {
-        new AlertDialog.Builder(this).setTitle("防止被系统关掉")
+        new AlertDialog.Builder(this).setTitle("允许自启动")
                 .setMessage("OPPO：点“打开应用信息”，进“耗电管理”，把完全允许后台行为、允许自启动、允许关联启动都打开；有“管理闲置应用”的话关掉它。\n\n"
                         + "华为：打开“设置 → 应用和服务 → 应用启动管理”，关掉“晚安”的自动管理，三个开关全部打开。\n\n"
-                        + "两部都建议：打开多任务界面，把“晚安”锁定，避免一键清理时被关掉。不要在应用信息页点“强行停止”。\n\n"
+                        + "不要在应用信息页点“强行停止”。\n\n"
                         + "不同系统版本的菜单名称可能略有不同。")
                 .setNegativeButton("都设好了", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { store.flag("vendor", true); build(); }
@@ -627,11 +654,20 @@ public class MainActivity extends Activity {
                 }).show();
     }
 
+    private String version() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception e) { return "?"; }
+    }
+
     private void showLog() {
         StringBuilder sb = new StringBuilder();
         for (String s : GuardService.LOG) sb.append(s).append('\n');
-        final String all = sb.length() == 0 ? "还没有记录。打开一次微信再回来看。" : sb.toString();
-        new AlertDialog.Builder(this).setTitle("识别记录（只有页面名，没有聊天内容）")
+        String crash = store.crash();
+        final String all = "版本 " + version() + " · 安卓 " + Build.VERSION.RELEASE + " · " + Build.MODEL + "\n\n"
+                + "最近停止的原因：\n" + KeepAlive.exits(this)
+                + (crash.isEmpty() ? "" : "\n出错记录：\n" + crash + "\n")
+                + "\n页面记录（没有聊天内容）：\n" + (sb.length() == 0 ? "还没有。打开一次微信再回来看。" : sb.toString());
+        new AlertDialog.Builder(this).setTitle("运行记录")
                 .setMessage(all).setNegativeButton("关闭", null)
                 .setPositiveButton("复制", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {

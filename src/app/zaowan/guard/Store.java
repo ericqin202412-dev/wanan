@@ -51,6 +51,9 @@ final class Store {
     boolean flag(String k) { return p.getBoolean(k, false); }
     void flag(String k, boolean on) { p.edit().putBoolean(k, on).apply(); }
 
+    String crash() { return p.getString("crash", ""); }
+    void crash(String s) { p.edit().putString("crash", s).commit(); }
+
     long releaseAt() { return p.getLong("release", 0); }
     void releaseAt(long t) { p.edit().putLong("release", t).apply(); }
 

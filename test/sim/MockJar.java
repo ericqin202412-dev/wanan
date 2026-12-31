@@ -54,6 +54,11 @@ public class MockJar {
     body("android.content.ContextWrapper","checkSelfPermission","return "+H+"secure?0:-1;",S); body("android.content.ContextWrapper","getApplicationContext","return this;");
     body("android.provider.Settings$Secure","putString","return "+H+"put($3);","android.content.ContentResolver",S,S);
     body("android.os.Handler","postDelayed","return "+H+"later($1);","java.lang.Runnable","long");
+    CtClass xi=P.makeClass("android.app.ApplicationExitInfo"); xi.addConstructor(CtNewConstructor.defaultConstructor(xi)); xi.addMethod(CtNewMethod.make("public long getTimestamp(){return 1000L;}",xi)); xi.addMethod(CtNewMethod.make("public int getReason(){return 10;}",xi)); xi.addMethod(CtNewMethod.make("public String getDescription(){return \"remove task\";}",xi)); names.add(xi.getName());
+    CtClass am=P.get("android.app.ActivityManager"); am.addMethod(CtNewMethod.make("public java.util.List getHistoricalProcessExitReasons(String a,int b,int c){return java.util.Collections.singletonList(new android.app.ApplicationExitInfo());}",am));
+    CtClass at=P.get("android.app.ActivityManager$AppTask"); at.getDeclaredConstructors()[0].setModifiers(Modifier.PUBLIC);
+    am.getDeclaredMethod("getAppTasks").setBody("return java.util.Collections.singletonList(new android.app.ActivityManager$AppTask());");
+    body("android.app.ActivityManager$AppTask","setExcludeFromRecents",H+"note(\"hide\"+$1);","boolean");
     body("android.content.BroadcastReceiver","goAsync","return (android.content.BroadcastReceiver$PendingResult)"+H+"pending();");
     body("android.content.Intent","getAction","return "+H+"action;");
     for(String n:names) P.get(n).writeFile(a[2]);

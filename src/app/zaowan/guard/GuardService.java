@@ -71,6 +71,7 @@ public class GuardService extends AccessibilityService {
     };
 
     @Override protected void onServiceConnected() {
+        KeepAlive.catchCrash(this);
         store = new Store(this);
         running = true;
         store.connected(System.currentTimeMillis() - SystemClock.elapsedRealtime());
@@ -80,8 +81,10 @@ public class GuardService extends AccessibilityService {
             registerReceiver(screen, f);
             registered = true;
         }
-        KeepAlive.clearAlert(this);
-        KeepAlive.schedule(this);
+        try {
+            KeepAlive.clearAlert(this);
+            KeepAlive.schedule(this);
+        } catch (RuntimeException e) { log("定时检查失败：" + e.getClass().getSimpleName()); }
         tick.run();
     }
 

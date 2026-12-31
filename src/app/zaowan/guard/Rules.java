@@ -43,6 +43,22 @@ public final class Rules {
         return b.toString();
     }
 
+    /** 安卓 ApplicationExitInfo 的原因编号。 */
+    public static String exitReason(int r) {
+        switch (r) {
+            case 1: return "自己退出";
+            case 2: return "被系统强行结束";
+            case 3: return "内存不够被清理";
+            case 4: case 5: return "程序出错";
+            case 6: return "没有响应";
+            case 9: return "耗电或占用过多被清理";
+            case 10: return "被划掉或强行停止";
+            case 14: return "被系统冻结";
+            case 16: return "更新了版本";
+            default: return "原因 " + r;
+        }
+    }
+
     /** 紧急放行：申请后先等 10 分钟，再开放 15 分钟。 */
     public static boolean released(long now, long requestedAt) {
         long d = now - requestedAt;

@@ -1,5 +1,6 @@
 package app.zaowan.guard;
 
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -14,6 +15,10 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 /** 让守护不容易被系统停掉：常驻通知、定时检查、停掉后提醒或自动恢复。 */
 final class KeepAlive {
@@ -46,7 +51,7 @@ final class KeepAlive {
         b.setContentText(text);
         b.setShowWhen(false);
         b.setOnlyAlertOnce(true);
-        b.setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class),
+        b.setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         return b.build();
     }
@@ -82,6 +87,59 @@ final class KeepAlive {
 
     static boolean unrestricted(Context c) {
         return ((PowerManager) c.getSystemService(Context.POWER_SERVICE)).isIgnoringBatteryOptimizations(c.getPackageName());
+    }
+
+    // ---------- 多任务界面 ----------
+
+    /** 从多任务里隐藏，免得顺手划掉。划掉会连守护一起结束。 */
+    static void hide(Context c, boolean on) {
+        ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        if (am == null) return;
+        try {
+            for (ActivityManager.AppTask t : am.getAppTasks()) t.setExcludeFromRecents(on);
+        } catch (RuntimeException ignored) { }
+    }
+
+    // ---------- 停掉的原因 ----------
+
+    /** 系统记录的最近几次退出原因，安卓 11 起才有。 */
+    static String exits(Context c) {
+        StringBuilder b = new StringBuilder();
+        try {
+            Object am = c.getSystemService(Context.ACTIVITY_SERVICE);
+            List<?> l = (List<?>) ActivityManager.class.getMethod("getHistoricalProcessExitReasons",
+                    String.class, int.class, int.class).invoke(am, c.getPackageName(), 0, 8);
+            Class<?> k = Class.forName("android.app.ApplicationExitInfo");
+            SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm:ss ", Locale.CHINA);
+            for (Object o : l) b.append(f.format(new Date((Long) k.getMethod("getTimestamp").invoke(o))))
+                    .append(Rules.exitReason((Integer) k.getMethod("getReason").invoke(o)))
+                    .append(" · ").append(k.getMethod("getDescription").invoke(o)).append('\n');
+        } catch (Exception e) {
+            return "系统没有提供（" + e.getClass().getSimpleName() + "）\n";
+        }
+        return b.length() == 0 ? "没有记录\n" : b.toString();
+    }
+
+    /** 程序自己出错时记下来，下次能看到。 */
+    static void catchCrash(Context c) {
+        final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        if (old instanceof Catcher) return;
+        Thread.setDefaultUncaughtExceptionHandler(new Catcher(new Store(c), old));
+    }
+    private static final class Catcher implements Thread.UncaughtExceptionHandler {
+        private final Store store;
+        private final Thread.UncaughtExceptionHandler old;
+        Catcher(Store s, Thread.UncaughtExceptionHandler o) { store = s; old = o; }
+        @Override public void uncaughtException(Thread t, Throwable e) {
+            try {
+                StringBuilder b = new StringBuilder(new SimpleDateFormat("MM-dd HH:mm:ss ", Locale.CHINA).format(new Date()));
+                b.append(e);
+                StackTraceElement[] s = e.getStackTrace();
+                for (int i = 0; i < s.length && i < 8; i++) b.append("\n  ").append(s[i]);
+                store.crash(b.toString());
+            } catch (RuntimeException ignored) { }
+            if (old != null) old.uncaughtException(t, e);
+        }
     }
 
     // ---------- 定时检查 ----------

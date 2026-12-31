@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.zaowan.guard" android:versionCode="4" android:versionName="1.3">
+    package="app.zaowan.guard" android:versionCode="5" android:versionName="1.4">
     <!-- 34 起必须声明前台服务类型，打包用的旧工具不支持，所以停在 33 -->
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
     <!-- 只申请防止被系统关掉需要的权限，故意不申请联网权限 -->
